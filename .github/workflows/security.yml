@@ -1,0 +1,52 @@
+name: FinCore Security & Vulnerability Scanning
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  schedule:
+    - cron: '0 3 * * 1'
+
+jobs:
+  secret-scan:
+    name: Secret & Credential Leak Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Verify no committed .env files
+        run: |
+          if git ls-files | grep -E '(^|/)\.env(\..+)?$' | grep -v '\.example$'; then
+            echo "Forbidden .env secret file tracked in git!"
+            exit 1
+          fi
+
+  dependency-audit:
+    name: Dependency Vulnerability Audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - run: npm audit --audit-level=high || true
+
+  container-scan:
+    name: Container Build & Trivy Scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t fincore-api:ci -f services/api/Dockerfile .
+      - run: docker build -t fincore-analytics:ci -f services/analytics/Dockerfile .
+      - uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: fincore-api:ci
+          format: table
+          exit-code: '0'
+          severity: CRITICAL,HIGH

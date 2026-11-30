@@ -1,0 +1,72 @@
+name: FinCore CI Pipeline
+
+on:
+  pull_request:
+    branches: [main, staging]
+  push:
+    branches: [main, staging]
+
+jobs:
+  api-tests:
+    name: Express API & Ledger Invariant Suite
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm --workspace=services/api run lint
+      - run: npm --workspace=services/api run test
+
+  analytics-tests:
+    name: Python FastAPI Decimal & Risk Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r services/analytics/requirements.txt
+      - run: PYTHONPATH=services/analytics pytest services/analytics/tests -v
+      - run: PYTHONPATH=services/analytics python services/analytics/app/benchmark.py
+
+  web-tests:
+    name: Next.js Typecheck, Build & RTL Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm --workspace=apps/web run lint
+      - run: npm --workspace=apps/web run test
+      - run: npm --workspace=apps/web run build
+
+  e2e-playwright:
+    name: Full-Stack Playwright E2E
+    runs-on: ubuntu-latest
+    needs: [api-tests, analytics-tests, web-tests]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: pip install -r services/analytics/requirements.txt
+      - run: npx playwright install chromium --with-deps
+      - name: Start stack & run E2E
+        run: |
+          PYTHONPATH=services/analytics uvicorn app.main:app --port 8000 &
+          npm --workspace=services/api run start &
+          npm --workspace=apps/web run build
+          npm --workspace=apps/web run start &
+          sleep 6
+          npm --workspace=apps/web run test:e2e

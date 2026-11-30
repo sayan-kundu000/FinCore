@@ -1,0 +1,124 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-fincore_db}
+      POSTGRES_USER: ${POSTGRES_USER:-fincore_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-CHANGE_ME_LOCAL_ONLY}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks:
+      - fincore-internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-fincore_app} -d ${POSTGRES_DB:-fincore_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    networks:
+      - fincore-internal
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  analytics:
+    build:
+      context: .
+      dockerfile: services/analytics/Dockerfile
+    restart: unless-stopped
+    environment:
+      APP_ENV: ${APP_ENV:-local}
+      ANALYTICS_INTERNAL_TOKEN: ${ANALYTICS_INTERNAL_TOKEN:-CHANGE_ME_INTERNAL_SERVICE_TOKEN}
+    networks:
+      - fincore-internal
+    read_only: true
+    tmpfs:
+      - /tmp
+
+  api:
+    build:
+      context: .
+      dockerfile: services/api/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      analytics:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      APP_ENV: ${APP_ENV:-local}
+      DB_DRIVER: postgres
+      DATABASE_URL: postgresql://${POSTGRES_USER:-fincore_app}:${POSTGRES_PASSWORD:-CHANGE_ME_LOCAL_ONLY}@postgres:5432/${POSTGRES_DB:-fincore_db}
+      REDIS_MODE: redis
+      REDIS_URL: redis://redis:6379
+      API_PORT: 4000
+      ANALYTICS_SERVICE_URL: http://analytics:8000
+      ANALYTICS_INTERNAL_TOKEN: ${ANALYTICS_INTERNAL_TOKEN:-CHANGE_ME_INTERNAL_SERVICE_TOKEN}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-CHANGE_ME_DEV_ACCESS_SECRET_MIN_32_CHARS}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-CHANGE_ME_DEV_REFRESH_SECRET_MIN_32_CHARS}
+      WEBHOOK_SIGNING_SECRET: ${WEBHOOK_SIGNING_SECRET:-CHANGE_ME_DEV_WEBHOOK_HMAC_SECRET}
+    ports:
+      - "4000:4000"
+    networks:
+      - fincore-internal
+      - fincore-edge
+
+  worker:
+    build:
+      context: .
+      dockerfile: services/api/Dockerfile
+    restart: unless-stopped
+    command: ["npx", "tsx", "src/worker.ts"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      APP_ENV: ${APP_ENV:-local}
+      DB_DRIVER: postgres
+      DATABASE_URL: postgresql://${POSTGRES_USER:-fincore_app}:${POSTGRES_PASSWORD:-CHANGE_ME_LOCAL_ONLY}@postgres:5432/${POSTGRES_DB:-fincore_db}
+      REDIS_MODE: redis
+      REDIS_URL: redis://redis:6379
+    networks:
+      - fincore-internal
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      INTERNAL_API_ORIGIN: http://api:4000
+      NEXT_PUBLIC_API_BASE_URL: /api/v1
+    ports:
+      - "3000:3000"
+    networks:
+      - fincore-edge
+      - fincore-internal
+
+networks:
+  fincore-internal:
+    internal: true
+  fincore-edge:
+    driver: bridge
+
+volumes:
+  pgdata:
+  redisdata:

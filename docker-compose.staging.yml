@@ -1,0 +1,21 @@
+services:
+  api:
+    environment:
+      APP_ENV: staging
+      CORS_ORIGIN: https://staging.fincore.example.com
+    ports: []
+  web:
+    ports: []
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    depends_on:
+      - web
+      - api
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/nginx/fincore.conf:/etc/nginx/conf.d/default.conf:ro
+    networks:
+      - fincore-edge
