@@ -1,0 +1,291 @@
+openapi: 3.1.0
+info:
+  title: FinCore Digital Wallet, Double-Entry Ledger & Payment Processing API
+  version: 1.0.0
+  description: >
+    Simulated FinTech / Digital Banking REST API implementing customer accounts, multi-currency simulated wallets,
+    beneficiaries, atomic double-entry ledger transfers with idempotency keys, SimulatedPay payment intents,
+    HMAC-SHA256 webhooks, disputes, refunds, reconciliation, statements, risk alerts, and immutable audit trails.
+    All monetary values represent simulated sandbox funds only.
+servers:
+  - url: http://localhost:4000
+    description: Local Express API
+  - url: http://localhost:3000
+    description: Local Next.js Proxy Origin
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    ApiError:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: false
+        data:
+          nullable: true
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+              example: ERR_INSUFFICIENT_FUNDS
+            message:
+              type: string
+        meta:
+          type: object
+          properties:
+            requestId:
+              type: string
+            timestamp:
+              type: string
+    TransferRequest:
+      type: object
+      required: [sourceAccountId, amount]
+      properties:
+        sourceAccountId:
+          type: string
+          format: uuid
+        destinationAccountNumber:
+          type: string
+          example: FC-USD-10000003
+        beneficiaryId:
+          type: string
+          format: uuid
+        amount:
+          type: string
+          example: "125.00"
+        currency:
+          type: string
+          enum: [USD, EUR, GBP]
+          default: USD
+        description:
+          type: string
+        transactionPin:
+          type: string
+          description: Required when transfer amount >= 500.00
+        simulateSettlementFailure:
+          type: boolean
+paths:
+  /health:
+    get:
+      summary: Liveness probe
+      responses:
+        "200":
+          description: Service alive
+  /ready:
+    get:
+      summary: Readiness probe (database + Python analytics dependency check)
+      responses:
+        "200":
+          description: Dependencies ready
+  /metrics:
+    get:
+      summary: Prometheus and JSON operational metrics
+      responses:
+        "200":
+          description: Metrics snapshot
+  /api/v1/auth/register:
+    post:
+      summary: Register simulated customer account and fund $1,000.00 welcome balance
+      responses:
+        "201":
+          description: Registered with access & refresh tokens
+  /api/v1/auth/login:
+    post:
+      summary: Authenticate user and issue JWT + refresh token session
+      responses:
+        "200":
+          description: Session created
+  /api/v1/auth/refresh:
+    post:
+      summary: Rotate refresh token and issue fresh access token
+      responses:
+        "200":
+          description: Tokens rotated
+  /api/v1/auth/mfa/verify:
+    post:
+      summary: Verify 6-digit simulated TOTP MFA challenge
+      security: [{ BearerAuth: [] }]
+      responses:
+        "200":
+          description: MFA verified for current session
+  /api/v1/auth/reauth:
+    post:
+      summary: Reauthenticate password for sensitive actions (reversals, freezes, refunds)
+      security: [{ BearerAuth: [] }]
+      responses:
+        "200":
+          description: Reauthentication window stamped
+  /api/v1/wallets:
+    get:
+      summary: List customer simulated wallets with available, held, and ledger balances
+      security: [{ BearerAuth: [] }]
+      responses:
+        "200":
+          description: Wallet list
+    post:
+      summary: Create additional simulated wallet
+      security: [{ BearerAuth: [] }]
+      responses:
+        "201":
+          description: Wallet created
+  /api/v1/beneficiaries:
+    get:
+      summary: List saved beneficiaries
+      security: [{ BearerAuth: [] }]
+      responses:
+        "200":
+          description: Beneficiary list
+    post:
+      summary: Add verified beneficiary
+      security: [{ BearerAuth: [] }]
+      responses:
+        "201":
+          description: Beneficiary saved
+  /api/v1/transfers:
+    get:
+      summary: List paginated transactions visible to user or staff
+      security: [{ BearerAuth: [] }]
+      responses:
+        "200":
+          description: Paginated transactions
+    post:
+      summary: Execute atomic double-entry transfer (requires Idempotency-Key header)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TransferRequest"
+      responses:
+        "201":
+          description: Transfer settled (or replayed idempotently)
+        "409":
+          description: Idempotency key payload mismatch
+        "422":
+          description: Insufficient funds or simulated settlement failure
+  /api/v1/transfers/{id}/reverse:
+    post:
+      summary: Reverse a settled transfer via compensating double-entry entries (requires staff role + reauth)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Transaction reversed atomically
+  /api/v1/payment-intents:
+    post:
+      summary: Create SimulatedPay funding intent
+      security: [{ BearerAuth: [] }]
+      responses:
+        "201":
+          description: Payment intent created
+  /api/v1/payment-intents/{id}/confirm:
+    post:
+      summary: Confirm or simulate decline of SimulatedPay intent
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Payment intent processed
+  /api/v1/webhooks/simulated-pay:
+    post:
+      summary: Receive HMAC-SHA256 signed SimulatedPay webhook with timestamp replay check & event deduplication
+      parameters:
+        - in: header
+          name: X-Webhook-Timestamp
+          required: true
+          schema: { type: string }
+        - in: header
+          name: X-Webhook-Signature
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Webhook processed or deduplicated
+        "401":
+          description: Invalid signature or expired timestamp
+  /api/v1/disputes:
+    post:
+      summary: Raise customer dispute on settled transaction
+      security: [{ BearerAuth: [] }]
+      responses:
+        "201":
+          description: Dispute opened
+  /api/v1/disputes/{id}/resolve:
+    patch:
+      summary: Support/Finance resolution of dispute (optionally triggers atomic refund)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Dispute resolved
+  /api/v1/reconciliation/run:
+    post:
+      summary: Run provider settlement vs internal ledger reconciliation batch
+      security: [{ BearerAuth: [] }]
+      responses:
+        "201":
+          description: Reconciliation completed
+  /api/v1/statements/generate:
+    post:
+      summary: Generate checksummed statement using Python Decimal calculations
+      security: [{ BearerAuth: [] }]
+      responses:
+        "201":
+          description: Statement generated
+  /api/v1/statements/{id}/export:
+    get:
+      summary: Export statement as RFC 4180 CSV or JSON
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+        - in: query
+          name: format
+          schema: { type: string, enum: [csv, json] }
+      responses:
+        "200":
+          description: Statement exported
+  /api/v1/risk/alerts:
+    get:
+      summary: Retrieve risk alerts with mandatory decision-support disclaimer
+      security: [{ BearerAuth: [] }]
+      responses:
+        "200":
+          description: Risk alert queue
+  /api/v1/ledger/invariant:
+    get:
+      summary: Verify global double-entry accounting equation and debit=credit balance
+      security: [{ BearerAuth: [] }]
+      responses:
+        "200":
+          description: Ledger invariant report
