@@ -76,3 +76,10 @@ def test_invalid_inputs_raise_value_error():
         calculate_transfer_fee(Decimal("0.00"), "STANDARD")
     with pytest.raises(ValueError):
         calculate_interest(Decimal("-100.00"), Decimal("2.0"), 10)
+
+
+def test_zero_day_interest_boundary():
+    result = calculate_interest(Decimal("10000.00"), Decimal("5.00"), 0)
+    assert result["interest_accrued"] == "0.00"
+    assert result["ending_balance"] == "10000.00"
+
