@@ -11,6 +11,7 @@ const apiTarget = new URL(process.env.INTERNAL_API_ORIGIN || 'http://127.0.0.1:4
 const NEXT_DIR = path.join(__dirname, '.next');
 const APP_HTML_DIR = path.join(NEXT_DIR, 'server', 'app');
 const STATIC_DIR = path.join(NEXT_DIR, 'static');
+const ICON_PATH = path.join(__dirname, 'src', 'app', 'icon.svg');
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -19,7 +20,7 @@ const MIME_TYPES = {
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
-  '.ico': 'image/x-icon',
+  '.ico': 'image/svg+xml',
   '.woff': 'font/woff',
   '.woff2': 'font/woff2',
   '.txt': 'text/plain; charset=utf-8',
@@ -48,13 +49,16 @@ function proxyToApi(req, res, targetPath) {
   req.pipe(proxyReq, { end: true });
 }
 
-function serveFile(res, filePath, contentTypeOverride) {
+function serveFile(res, filePath, contentTypeOverride, cacheControl = 'no-cache, no-store, must-revalidate') {
   if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
     return false;
   }
   const ext = path.extname(filePath);
   const contentType = contentTypeOverride || MIME_TYPES[ext] || 'application/octet-stream';
-  res.writeHead(200, { 'Content-Type': contentType });
+  res.writeHead(200, {
+    'Content-Type': contentType,
+    'Cache-Control': cacheControl,
+  });
   fs.createReadStream(filePath).pipe(res);
   return true;
 }
@@ -62,7 +66,7 @@ function serveFile(res, filePath, contentTypeOverride) {
 const server = http.createServer((req, res) => {
   const rawUrl = req.url || '/';
   const parsed = new URL(rawUrl, `http://localhost:${port}`);
-  const pathname = parsed.pathname;
+  const pathname = parsed.pathname.length > 1 ? parsed.pathname.replace(/\/+$/, '') : parsed.pathname;
 
   if (pathname.startsWith('/api/v1')) {
     proxyToApi(req, res, `${pathname}${parsed.search}`);
@@ -72,11 +76,14 @@ const server = http.createServer((req, res) => {
     proxyToApi(req, res, '/health');
     return;
   }
+  if (pathname === '/favicon.ico' || pathname === '/icon.svg') {
+    if (serveFile(res, ICON_PATH, 'image/svg+xml', 'public, max-age=3600')) return;
+  }
 
   if (pathname.startsWith('/_next/static/')) {
-    const rel = pathname.slice('/_next/static/'.length).replace(/\.\./g, '');
+    const rel = decodeURIComponent(pathname.slice('/_next/static/'.length)).replace(/\.\./g, '');
     const assetPath = path.join(STATIC_DIR, rel);
-    if (serveFile(res, assetPath)) return;
+    if (serveFile(res, assetPath, undefined, 'public, max-age=31536000, immutable')) return;
   }
 
   const routeName = pathname === '/' ? 'index' : pathname.replace(/^\/+|\/+$/g, '').replace(/\.\./g, '');
@@ -84,15 +91,18 @@ const server = http.createServer((req, res) => {
 
   if (isRsc) {
     const rscPath = path.join(APP_HTML_DIR, `${routeName}.rsc`);
-    if (serveFile(res, rscPath, 'text/x-component; charset=utf-8')) return;
+    if (serveFile(res, rscPath, 'text/x-component; charset=utf-8', 'no-cache, no-store, must-revalidate')) return;
   }
 
   const htmlPath = path.join(APP_HTML_DIR, `${routeName}.html`);
-  if (serveFile(res, htmlPath, 'text/html; charset=utf-8')) return;
+  if (serveFile(res, htmlPath, 'text/html; charset=utf-8', 'no-cache, no-store, must-revalidate')) return;
 
   const notFoundPath = path.join(APP_HTML_DIR, '_not-found.html');
   if (fs.existsSync(notFoundPath)) {
-    res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.writeHead(404, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-cache, no-store, must-revalidate',
+    });
     fs.createReadStream(notFoundPath).pipe(res);
     return;
   }

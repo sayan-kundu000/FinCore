@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect width="64" height="64" rx="16" fill="#0b1220"/>
+  <rect x="4" y="4" width="56" height="56" rx="12" fill="url(#fc-grad)" fill-opacity="0.16" stroke="#1d6feb" stroke-opacity="0.45" stroke-width="2"/>
+  <path d="M18 21h28v6H25v5h17v6H25v11h-7V21z" fill="#ffffff"/>
+  <circle cx="44" cy="43" r="6" fill="#10b981"/>
+  <defs>
+    <linearGradient id="fc-grad" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#1d6feb"/>
+      <stop offset="1" stop-color="#10b981"/>
+    </linearGradient>
+  </defs>
+</svg>
