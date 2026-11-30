@@ -1,0 +1,15 @@
+# FinCore Code Owners (Assessment 10 - Git and Change Governance)
+
+# Default reviewers for repository changes
+* @sayan-kundu000
+
+# Mandatory specialist review for double-entry ledger, migrations, and financial calculations
+/services/api/src/db/migrations/ @sayan-kundu000
+/services/api/src/modules/ledger/ @sayan-kundu000
+/services/api/src/modules/transfers/ @sayan-kundu000
+/services/analytics/app/calculations.py @sayan-kundu000
+
+# Mandatory security & infrastructure review
+/.github/workflows/ @sayan-kundu000
+/deploy/ @sayan-kundu000
+/services/api/src/modules/auth/ @sayan-kundu000

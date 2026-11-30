@@ -1,0 +1,31 @@
+# Dependencies & caches
+node_modules/
+.next/
+dist/
+build/
+out/
+*.tsbuildinfo
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# Environment & secrets (NEVER commit real secrets)
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+*.enc
+
+# Local embedded database & runtime artifacts
+data/
+logs/
+backups/
+playwright-report/
+test-results/
+coverage/
+.nyc_output/
+tmp/
